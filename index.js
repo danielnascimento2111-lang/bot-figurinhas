@@ -65,4 +65,17 @@ client.on('message', async (msg) => {
   try {
     if (msg.hasMedia) {
       const media = await msg.downloadMedia();
-      if (media && media.mimetype && media.mimetype.startsWith('image/'))
+      if (media && media.mimetype && media.mimetype.startsWith('image/')) {
+        const sticker = new MessageMedia(media.mimetype, media.data, 'sticker.webp');
+        await msg.reply(sticker, undefined, { sendMediaAsSticker: true });
+      }
+    }
+  } catch (e) {
+    console.error(e);
+  }
+});
+
+client.initialize();
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log('Rodando na porta ' + PORT));
