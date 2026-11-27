@@ -1,37 +1,68 @@
-const { Client, LocalAuth } = require('whatsapp-web.js');
-const qrcode = require('qrcode-terminal');
 const express = require('express');
+const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+const qrcode = require('qrcode');
+const puppeteer = require('puppeteer');
+
 const app = express();
-app.get('/', (req,res)=>res.send('Bot online!'));
-app.listen(process.env.PORT || 3000);
+const PORT = process.env.PORT || 3000;
+
+let qrCodeData = null;
+let clientReady = false;
+
+app.get('/', (req, res) => {
+  if (clientReady) {
+    return res.send('<h1>Bot online! ✅</h1>');
+  }
+  if (qrCodeData) {
+    return res.send(`
+      <h1>Escaneie o QR Code</h1>
+      <img src="${qrCodeData}" />
+      <script>setTimeout(() => location.reload(), 15000)</script>
+    `);
+  }
+  res.send('<h1>Carregando... aguarde</h1><script>setTimeout(() => location.reload(), 5000)</script>');
+});
+
+app.get('/qr', async (req, res) => {
+  if (!qrCodeData) return res.send('QR ainda não gerado');
+  res.send(`<img src="${qrCodeData}" />`);
+});
 
 const client = new Client({
   authStrategy: new LocalAuth(),
-  puppeteer: { args: ['--no-sandbox','--disable-setuid-sandbox'] }
+  puppeteer: {
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--single-process', '--no-zygote'],
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined
+  }
 });
 
-client.on('qr', qr => { qrcode.generate(qr, {small:true}); console.log('QR GERADO - veja nos Logs do Render'); });
-client.on('ready', ()=> console.log('BOT PRONTO!'));
-client.on('auth_failure', m=> console.log('FALHA AUTH', m));
-
-client.on('message', async msg => {
-  try{
-    const texto = (msg.body || '').toLowerCase();
-    if(texto === '!menu' || texto === '!ajuda'){
-      return msg.reply('🤖 *BOT FIGURINHAS*\n\nManda uma foto/video com a legenda *!fig* que eu viro figurinha!\n\nOu responde uma foto com *!fig*');
-    }
-    const isFig = texto.includes('!fig') || texto.includes('!sticker');
-    let mediaMsg = null;
-    if(msg.hasMedia && isFig) mediaMsg = msg;
-    if(!mediaMsg && isFig && msg.hasQuotedMsg){
-      const quoted = await msg.getQuotedMessage();
-      if(quoted.hasMedia) mediaMsg = quoted;
-    }
-    if(!mediaMsg) return;
-    const media = await mediaMsg.downloadMedia();
-    if(!media) return msg.reply('Não consegui baixar essa mídia, tenta de novo.');
-    await msg.reply(media, undefined, { sendMediaAsSticker: true, stickerAuthor: 'Bot Figurinhas', stickerName: 'Fig' });
-  }catch(e){ console.log(e); }
+client.on('qr', async (qr) => {
+  console.log('QR gerado');
+  qrCodeData = await qrcode.toDataURL(qr);
 });
 
-client.initialize();
+client.on('ready', () => {
+  console.log('Cliente pronto!');
+  clientReady = true;
+  qrCodeData = null;
+});
+
+client.on('authenticated', () => {
+  console.log('Autenticado!');
+});
+
+client.on('auth_failure', (msg) => {
+  console.error('Falha na autenticação', msg);
+});
+
+client.on('disconnected', (reason) => {
+  console.log('Desconectado', reason);
+  clientReady = false;
+});
+
+client.on('message', async (msg) => {
+  try {
+    if (msg.hasMedia) {
+      const media = await msg.downloadMedia();
+      if (media && media.mimetype && media.mimetype.startsWith('image/'))
